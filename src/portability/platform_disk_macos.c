@@ -389,9 +389,15 @@ static rufus_platform_status macos_write_raw(void* handle, const void* buffer, s
 	if ((raw_handle == NULL) || (buffer == NULL) || (bytes_written == NULL))
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
 
-	written = write(raw_handle->fd, buffer, bytes_to_write);
+	do {
+		written = write(raw_handle->fd, buffer, bytes_to_write);
+	} while ((written < 0) && (errno == EINTR));
 	if (written < 0) {
 		*bytes_written = 0;
+		if ((errno == EACCES) || (errno == EPERM))
+			return RUFUS_PLATFORM_PERMISSION_DENIED;
+		if ((errno == ENOENT) || (errno == ENODEV) || (errno == ENXIO))
+			return RUFUS_PLATFORM_NOT_FOUND;
 		return RUFUS_PLATFORM_IO_ERROR;
 	}
 

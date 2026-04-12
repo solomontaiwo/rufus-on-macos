@@ -8,6 +8,7 @@ Current scope:
   - disk unmount through diskutil
   - raw write + privilege check
 - Platform-neutral image writer that depends only on the abstraction
+  - preflight source-size vs target-disk-size guard (when disk size metadata is available)
 
 What is still missing:
 - Disk enumeration on macOS via DiskArbitration/IOKit (currently diskutil-based text parsing)

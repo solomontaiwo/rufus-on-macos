@@ -4,9 +4,30 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
 #define RUFUS_IMAGE_WRITE_BUFFER_SIZE (1024 * 1024)
+
+typedef struct {
+	const char* device_path;
+	uint64_t size_bytes;
+	bool found;
+} rufus_image_target_probe;
+
+static bool find_target_disk_size(const rufus_disk_info* disk, void* context)
+{
+	rufus_image_target_probe* probe = (rufus_image_target_probe*)context;
+
+	if ((disk == NULL) || (probe == NULL) || (probe->device_path == NULL))
+		return true;
+	if (strcmp(disk->path, probe->device_path) != 0)
+		return true;
+
+	probe->size_bytes = disk->size_bytes;
+	probe->found = true;
+	return false;
+}
 
 rufus_platform_status rufus_write_image_to_device(const char* image_path, const char* device_path,
 	rufus_image_writer_progress_cb progress_cb, void* context)
@@ -20,6 +41,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	uint64_t written_total = 0;
 	uint64_t source_size = 0;
 	struct stat source_stat;
+	rufus_image_target_probe target_probe = { 0 };
 
 	if ((image_path == NULL) || (device_path == NULL))
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
@@ -49,6 +71,17 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	if (source_size == 0) {
 		status = RUFUS_PLATFORM_INVALID_ARGUMENT;
 		goto cleanup;
+	}
+
+	target_probe.device_path = device_path;
+	status = ops->enumerate(find_target_disk_size, &target_probe);
+	if (status == RUFUS_PLATFORM_OK) {
+		if (target_probe.found && (target_probe.size_bytes > 0) && (source_size > target_probe.size_bytes)) {
+			status = RUFUS_PLATFORM_INVALID_ARGUMENT;
+			goto cleanup;
+		}
+	} else if (status != RUFUS_PLATFORM_UNSUPPORTED) {
+		status = RUFUS_PLATFORM_OK;
 	}
 
 	status = ops->unmount_device(device_path);
