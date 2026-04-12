@@ -112,7 +112,7 @@ static bool parse_size_bytes_from_line(const char* line, uint64_t* out_size)
 	return true;
 }
 
-static rufus_platform_status run_diskutil_capture(char* const argv[], char* output, size_t output_size)
+static rufus_platform_status run_diskutil_capture(const char* const argv[], char* output, size_t output_size)
 {
 	int output_pipe[2];
 	pid_t pid;
@@ -137,7 +137,7 @@ static rufus_platform_status run_diskutil_capture(char* const argv[], char* outp
 		dup2(output_pipe[1], STDOUT_FILENO);
 		close(output_pipe[0]);
 		close(output_pipe[1]);
-		execv("/usr/sbin/diskutil", argv);
+		execv("/usr/sbin/diskutil", (char* const*)argv);
 		_exit(127);
 	}
 
@@ -173,10 +173,10 @@ static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
 	char output[8192];
 	char* line_start;
 	rufus_platform_status status;
-	char* const argv[] = {
+	const char* const argv[] = {
 		"diskutil",
 		"info",
-		(char*)device_path,
+		device_path,
 		NULL
 	};
 
@@ -214,7 +214,7 @@ static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
 	}
 }
 
-static rufus_platform_status run_diskutil(char* const argv[])
+static rufus_platform_status run_diskutil(const char* const argv[])
 {
 	pid_t pid;
 	int status = 0;
@@ -223,7 +223,7 @@ static rufus_platform_status run_diskutil(char* const argv[])
 	if (pid < 0)
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (pid == 0) {
-		execv("/usr/sbin/diskutil", argv);
+		execv("/usr/sbin/diskutil", (char* const*)argv);
 		_exit(127);
 	}
 	if (waitpid(pid, &status, 0) < 0)
@@ -242,7 +242,7 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 	char output[8192];
 	char* line_start;
 	rufus_platform_status status;
-	char* const argv[] = {
+	const char* const argv[] = {
 		"diskutil",
 		"list",
 		"external",
@@ -267,7 +267,7 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 		if (line_end != NULL)
 			*line_end = 0;
 
-		if (sscanf(line_start, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
+		if (sscanf(line_start, " %254s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
 			copy_string(disk.path, sizeof(disk.path), device_path);
 			id_start = strrchr(device_path, '/');
 			id_start = (id_start == NULL) ? device_path : &id_start[1];
@@ -291,11 +291,11 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 
 static rufus_platform_status macos_unmount(const char* device_path)
 {
-	char* const argv[] = {
+	const char* const argv[] = {
 		"diskutil",
 		"unmountDisk",
 		"force",
-		(char*)device_path,
+		device_path,
 		NULL
 	};
 
