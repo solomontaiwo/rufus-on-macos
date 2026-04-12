@@ -58,7 +58,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 
 	buffer = (uint8_t*)malloc(RUFUS_IMAGE_WRITE_BUFFER_SIZE);
 	if (buffer == NULL) {
-		status = RUFUS_PLATFORM_IO_ERROR;
+		status = RUFUS_PLATFORM_OUT_OF_MEMORY;
 		goto cleanup;
 	}
 
@@ -76,7 +76,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 				written_total += just_written;
 			}
 			if ((progress_cb != NULL) && !progress_cb(written_total, (uint64_t)source_size, context)) {
-				status = RUFUS_PLATFORM_IO_ERROR;
+				status = RUFUS_PLATFORM_CANCELLED;
 				goto cleanup;
 			}
 		}

@@ -32,7 +32,7 @@ static rufus_platform_status macos_open_raw_write(const char* device_path, void*
 
 	handle = (rufus_macos_raw_handle*)malloc(sizeof(*handle));
 	if (handle == NULL)
-		return RUFUS_PLATFORM_IO_ERROR;
+		return RUFUS_PLATFORM_OUT_OF_MEMORY;
 
 	handle->fd = open(device_path, O_WRONLY | O_SYNC);
 	if (handle->fd < 0) {
