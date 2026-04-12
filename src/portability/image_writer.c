@@ -32,8 +32,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	if (status != RUFUS_PLATFORM_OK)
 		return status;
 
-	source = fopen(image_path, "rb");
-	if (source == NULL) {
+	if ((source = fopen(image_path, "rb")) == NULL) {
 		open_errno = errno;
 		if ((open_errno == EACCES) || (open_errno == EPERM))
 			return RUFUS_PLATFORM_PERMISSION_DENIED;
