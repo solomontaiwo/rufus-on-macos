@@ -37,6 +37,10 @@ static void to_raw_device_path(const char* device_path, char* out_path, size_t o
 		copy_string(out_path, out_path_size, device_path);
 		return;
 	}
+	if (strncmp(device_path, "/dev/disk", 9) != 0) {
+		copy_string(out_path, out_path_size, "");
+		return;
+	}
 	snprintf(out_path, out_path_size, "/dev/r%s", device_path + 5);
 }
 
@@ -105,7 +109,7 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 				const char* id_start;
 
 				line[line_length] = 0;
-				if (sscanf(line, " %254s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
+				if (sscanf(line, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
 					copy_string(disk.path, sizeof(disk.path), device_path);
 					id_start = strrchr(device_path, '/');
 					id_start = (id_start == NULL) ? device_path : &id_start[1];

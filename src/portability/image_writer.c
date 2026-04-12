@@ -34,7 +34,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	if (source == NULL)
 		return RUFUS_PLATFORM_NOT_FOUND;
 
-	if (stat(image_path, &source_stat) != 0 || source_stat.st_size < 0) {
+	if (stat(image_path, &source_stat) != 0 || !S_ISREG(source_stat.st_mode)) {
 		status = RUFUS_PLATFORM_IO_ERROR;
 		goto cleanup;
 	}
