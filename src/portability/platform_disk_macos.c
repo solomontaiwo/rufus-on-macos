@@ -308,8 +308,8 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 			id_start = (id_start == NULL) ? device_path : &id_start[1];
 			copy_string(disk.id, sizeof(disk.id), id_start);
 			disk.size_bytes = 0;
-			disk.removable = true;
-			disk.writable = true;
+			disk.removable = false;
+			disk.writable = false;
 			enrich_disk_info(device_path, &disk);
 
 			if (!callback(&disk, context))
