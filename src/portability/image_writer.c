@@ -1,5 +1,6 @@
 #include "image_writer.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -31,8 +32,13 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 		return status;
 
 	source = fopen(image_path, "rb");
-	if (source == NULL)
-		return RUFUS_PLATFORM_NOT_FOUND;
+	if (source == NULL) {
+		if ((errno == EACCES) || (errno == EPERM))
+			return RUFUS_PLATFORM_PERMISSION_DENIED;
+		if ((errno == ENOENT) || (errno == ENOTDIR))
+			return RUFUS_PLATFORM_NOT_FOUND;
+		return RUFUS_PLATFORM_IO_ERROR;
+	}
 
 	if (stat(image_path, &source_stat) != 0 || !S_ISREG(source_stat.st_mode)) {
 		status = RUFUS_PLATFORM_IO_ERROR;
