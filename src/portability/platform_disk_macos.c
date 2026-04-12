@@ -105,7 +105,7 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 				const char* id_start;
 
 				line[line_length] = 0;
-				if (sscanf(line, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
+				if (sscanf(line, " %254s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
 					copy_string(disk.path, sizeof(disk.path), device_path);
 					id_start = strrchr(device_path, '/');
 					id_start = (id_start == NULL) ? device_path : &id_start[1];
@@ -173,6 +173,7 @@ static rufus_platform_status macos_open_raw_write(const char* device_path, void*
 	handle = (rufus_macos_raw_handle*)malloc(sizeof(*handle));
 	if (handle == NULL)
 		return RUFUS_PLATFORM_OUT_OF_MEMORY;
+	handle->fd = -1;
 
 	to_raw_device_path(device_path, raw_path, sizeof(raw_path));
 	handle->fd = open(raw_path, O_WRONLY | O_SYNC);
@@ -214,7 +215,7 @@ static rufus_platform_status macos_close_raw(void* handle)
 	if (raw_handle == NULL)
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
 
-	if (close(raw_handle->fd) != 0)
+	if ((raw_handle->fd >= 0) && (close(raw_handle->fd) != 0))
 		status = RUFUS_PLATFORM_IO_ERROR;
 	free(raw_handle);
 	return status;

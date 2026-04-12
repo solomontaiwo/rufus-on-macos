@@ -39,6 +39,10 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 		goto cleanup;
 	}
 	source_size = (uint64_t)source_stat.st_size;
+	if (source_size == 0) {
+		status = RUFUS_PLATFORM_INVALID_ARGUMENT;
+		goto cleanup;
+	}
 
 	status = ops->unmount_device(device_path);
 	if ((status != RUFUS_PLATFORM_OK) && (status != RUFUS_PLATFORM_UNSUPPORTED))
