@@ -162,8 +162,17 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	}
 
 	close(output_pipe[1]);
-	while ((bytes_read = read(output_pipe[0], chunk, sizeof(chunk))) > 0) {
+	for (;;) {
 		size_t copy_bytes;
+
+		bytes_read = read(output_pipe[0], chunk, sizeof(chunk));
+		if (bytes_read < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (bytes_read == 0)
+			break;
 		if (output_used >= (output_size - 1)) {
 			output_truncated = true;
 			continue;
