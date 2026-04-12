@@ -131,6 +131,20 @@ static bool parse_size_bytes_from_line(const char* line, uint64_t* out_size)
 	return true;
 }
 
+static rufus_platform_status map_diskutil_failure_output(const char* output)
+{
+	if (output == NULL)
+		return RUFUS_PLATFORM_IO_ERROR;
+	if ((strstr(output, "not permitted") != NULL) ||
+		(strstr(output, "Permission denied") != NULL))
+		return RUFUS_PLATFORM_PERMISSION_DENIED;
+	if ((strstr(output, "Could not find disk") != NULL) ||
+		(strstr(output, "Unable to find disk") != NULL) ||
+		(strstr(output, "does not appear to be valid") != NULL))
+		return RUFUS_PLATFORM_NOT_FOUND;
+	return RUFUS_PLATFORM_IO_ERROR;
+}
+
 static rufus_platform_status run_diskutil_capture(const char* const argv[], char* output, size_t output_size)
 {
 	int output_pipe[2];
@@ -155,6 +169,7 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	}
 	if (pid == 0) {
 		dup2(output_pipe[1], STDOUT_FILENO);
+		dup2(output_pipe[1], STDERR_FILENO);
 		close(output_pipe[0]);
 		close(output_pipe[1]);
 		execv(DISKUTIL_PATH, (char* const*)argv);
@@ -188,8 +203,10 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	}
 	close(output_pipe[0]);
 
-	if (waitpid(pid, &status, 0) < 0)
-		return RUFUS_PLATFORM_IO_ERROR;
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR)
+			return RUFUS_PLATFORM_IO_ERROR;
+	}
 	if (bytes_read < 0)
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (!WIFEXITED(status))
@@ -198,9 +215,7 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (WEXITSTATUS(status) == 0)
 		return RUFUS_PLATFORM_OK;
-	if (WEXITSTATUS(status) == 1)
-		return RUFUS_PLATFORM_PERMISSION_DENIED;
-	return RUFUS_PLATFORM_IO_ERROR;
+	return map_diskutil_failure_output(output);
 }
 
 static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
@@ -251,25 +266,8 @@ static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
 
 static rufus_platform_status run_diskutil(const char* const argv[])
 {
-	pid_t pid;
-	int status = 0;
-
-	pid = fork();
-	if (pid < 0)
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (pid == 0) {
-		execv(DISKUTIL_PATH, (char* const*)argv);
-		_exit(127);
-	}
-	if (waitpid(pid, &status, 0) < 0)
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (!WIFEXITED(status))
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (WEXITSTATUS(status) == 0)
-		return RUFUS_PLATFORM_OK;
-	if (WEXITSTATUS(status) == 1)
-		return RUFUS_PLATFORM_PERMISSION_DENIED;
-	return RUFUS_PLATFORM_IO_ERROR;
+	char output[1024];
+	return run_diskutil_capture(argv, output, sizeof(output));
 }
 
 static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, void* context)
@@ -326,17 +324,27 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 
 static rufus_platform_status macos_unmount(const char* device_path)
 {
-	const char* const argv[] = {
+	const char* const unmount_argv[] = {
+		"diskutil",
+		"unmountDisk",
+		device_path,
+		NULL
+	};
+	const char* const force_unmount_argv[] = {
 		"diskutil",
 		"unmountDisk",
 		"force",
 		device_path,
 		NULL
 	};
+	rufus_platform_status status;
 
 	if (!is_disk_device_path(device_path))
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
-	return run_diskutil(argv);
+	status = run_diskutil(unmount_argv);
+	if (status == RUFUS_PLATFORM_OK)
+		return status;
+	return run_diskutil(force_unmount_argv);
 }
 
 static rufus_platform_status macos_open_raw_write(const char* device_path, void** out_handle)
