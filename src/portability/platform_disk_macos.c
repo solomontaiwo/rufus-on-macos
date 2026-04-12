@@ -14,6 +14,8 @@ typedef struct {
 	int fd;
 } rufus_macos_raw_handle;
 
+#define DISKUTIL_PATH "/usr/sbin/diskutil"
+
 static bool is_disk_device_path(const char* device_path)
 {
 	if (device_path == NULL)
@@ -118,6 +120,7 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	pid_t pid;
 	int status = 0;
 	char chunk[512];
+	bool output_truncated = false;
 	size_t output_used = 0;
 	ssize_t bytes_read;
 
@@ -137,18 +140,22 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 		dup2(output_pipe[1], STDOUT_FILENO);
 		close(output_pipe[0]);
 		close(output_pipe[1]);
-		execv("/usr/sbin/diskutil", (char* const*)argv);
+		execv(DISKUTIL_PATH, (char* const*)argv);
 		_exit(127);
 	}
 
 	close(output_pipe[1]);
 	while ((bytes_read = read(output_pipe[0], chunk, sizeof(chunk))) > 0) {
 		size_t copy_bytes;
-		if (output_used >= (output_size - 1))
+		if (output_used >= (output_size - 1)) {
+			output_truncated = true;
 			continue;
+		}
 		copy_bytes = (size_t)bytes_read;
-		if (copy_bytes > ((output_size - 1) - output_used))
+		if (copy_bytes > ((output_size - 1) - output_used)) {
 			copy_bytes = (output_size - 1) - output_used;
+			output_truncated = true;
+		}
 		memcpy(&output[output_used], chunk, copy_bytes);
 		output_used += copy_bytes;
 		output[output_used] = 0;
@@ -160,6 +167,8 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	if (bytes_read < 0)
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (!WIFEXITED(status))
+		return RUFUS_PLATFORM_IO_ERROR;
+	if (output_truncated)
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (WEXITSTATUS(status) == 0)
 		return RUFUS_PLATFORM_OK;
@@ -223,7 +232,7 @@ static rufus_platform_status run_diskutil(const char* const argv[])
 	if (pid < 0)
 		return RUFUS_PLATFORM_IO_ERROR;
 	if (pid == 0) {
-		execv("/usr/sbin/diskutil", (char* const*)argv);
+		execv(DISKUTIL_PATH, (char* const*)argv);
 		_exit(127);
 	}
 	if (waitpid(pid, &status, 0) < 0)
@@ -267,7 +276,7 @@ static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, v
 		if (line_end != NULL)
 			*line_end = 0;
 
-		if (sscanf(line_start, " %254s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
+		if (sscanf(line_start, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
 			copy_string(disk.path, sizeof(disk.path), device_path);
 			id_start = strrchr(device_path, '/');
 			id_start = (id_start == NULL) ? device_path : &id_start[1];
