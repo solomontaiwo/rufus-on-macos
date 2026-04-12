@@ -44,6 +44,176 @@ static void to_raw_device_path(const char* device_path, char* out_path, size_t o
 	snprintf(out_path, out_path_size, "/dev/r%s", device_path + 5);
 }
 
+static bool line_has_yes_value(const char* line)
+{
+	const char* value;
+	if (line == NULL)
+		return false;
+	value = strchr(line, ':');
+	if (value == NULL)
+		return false;
+	value++;
+	while (*value == ' ' || *value == '\t')
+		value++;
+	return (strncmp(value, "Yes", 3) == 0);
+}
+
+static const char* skip_leading_spaces(const char* text)
+{
+	if (text == NULL)
+		return "";
+	while (*text == ' ' || *text == '\t')
+		text++;
+	return text;
+}
+
+static bool line_has_removable_value(const char* line)
+{
+	const char* value;
+	if (line == NULL)
+		return false;
+	value = strchr(line, ':');
+	if (value == NULL)
+		return false;
+	value++;
+	while (*value == ' ' || *value == '\t')
+		value++;
+	if (strncmp(value, "Removable", 9) == 0)
+		return true;
+	return (strncmp(value, "Yes", 3) == 0);
+}
+
+static bool parse_size_bytes_from_line(const char* line, uint64_t* out_size)
+{
+	const char* open_parenthesis;
+	const char* start_digits;
+	char* end_digits;
+	unsigned long long parsed;
+
+	if ((line == NULL) || (out_size == NULL))
+		return false;
+	open_parenthesis = strchr(line, '(');
+	if (open_parenthesis == NULL)
+		return false;
+	start_digits = open_parenthesis + 1;
+	while (*start_digits == ' ')
+		start_digits++;
+	if (*start_digits < '0' || *start_digits > '9')
+		return false;
+	errno = 0;
+	parsed = strtoull(start_digits, &end_digits, 10);
+	if ((errno != 0) || (end_digits == start_digits))
+		return false;
+	while (*end_digits == ' ')
+		end_digits++;
+	if (strncmp(end_digits, "Bytes", 5) != 0)
+		return false;
+	*out_size = (uint64_t)parsed;
+	return true;
+}
+
+static rufus_platform_status run_diskutil_capture(char* const argv[], char* output, size_t output_size)
+{
+	int output_pipe[2];
+	pid_t pid;
+	int status = 0;
+	char chunk[512];
+	size_t output_used = 0;
+	ssize_t bytes_read;
+
+	if ((argv == NULL) || (output == NULL) || (output_size == 0))
+		return RUFUS_PLATFORM_INVALID_ARGUMENT;
+	output[0] = 0;
+	if (pipe(output_pipe) != 0)
+		return RUFUS_PLATFORM_IO_ERROR;
+
+	pid = fork();
+	if (pid < 0) {
+		close(output_pipe[0]);
+		close(output_pipe[1]);
+		return RUFUS_PLATFORM_IO_ERROR;
+	}
+	if (pid == 0) {
+		dup2(output_pipe[1], STDOUT_FILENO);
+		close(output_pipe[0]);
+		close(output_pipe[1]);
+		execv("/usr/sbin/diskutil", argv);
+		_exit(127);
+	}
+
+	close(output_pipe[1]);
+	while ((bytes_read = read(output_pipe[0], chunk, sizeof(chunk))) > 0) {
+		size_t copy_bytes;
+		if (output_used >= (output_size - 1))
+			continue;
+		copy_bytes = (size_t)bytes_read;
+		if (copy_bytes > ((output_size - 1) - output_used))
+			copy_bytes = (output_size - 1) - output_used;
+		memcpy(&output[output_used], chunk, copy_bytes);
+		output_used += copy_bytes;
+		output[output_used] = 0;
+	}
+	close(output_pipe[0]);
+
+	if (waitpid(pid, &status, 0) < 0)
+		return RUFUS_PLATFORM_IO_ERROR;
+	if (bytes_read < 0)
+		return RUFUS_PLATFORM_IO_ERROR;
+	if (!WIFEXITED(status))
+		return RUFUS_PLATFORM_IO_ERROR;
+	if (WEXITSTATUS(status) == 0)
+		return RUFUS_PLATFORM_OK;
+	if (WEXITSTATUS(status) == 1)
+		return RUFUS_PLATFORM_PERMISSION_DENIED;
+	return RUFUS_PLATFORM_IO_ERROR;
+}
+
+static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
+{
+	char output[8192];
+	char* line_start;
+	rufus_platform_status status;
+	char* const argv[] = {
+		"diskutil",
+		"info",
+		(char*)device_path,
+		NULL
+	};
+
+	if ((disk == NULL) || !is_disk_device_path(device_path))
+		return;
+
+	status = run_diskutil_capture(argv, output, sizeof(output));
+	if (status != RUFUS_PLATFORM_OK)
+		return;
+
+	line_start = output;
+	while (*line_start != 0) {
+		char* line_end = strchr(line_start, '\n');
+		const char* trimmed_line;
+		if (line_end != NULL)
+			*line_end = 0;
+		trimmed_line = skip_leading_spaces(line_start);
+
+		if ((strncmp(trimmed_line, "Disk Size:", 10) == 0) ||
+			(strncmp(trimmed_line, "Total Size:", 11) == 0)) {
+			uint64_t parsed_size = 0;
+			if (parse_size_bytes_from_line(trimmed_line, &parsed_size))
+				disk->size_bytes = parsed_size;
+		} else if (strncmp(trimmed_line, "Removable Media:", 16) == 0) {
+			disk->removable = line_has_removable_value(trimmed_line);
+		} else if ((strncmp(trimmed_line, "Read-Only Media:", 16) == 0) ||
+			(strncmp(trimmed_line, "Read-Only Volume:", 17) == 0)) {
+			if (line_has_yes_value(trimmed_line))
+				disk->writable = false;
+		}
+
+		if (line_end == NULL)
+			break;
+		line_start = line_end + 1;
+	}
+}
+
 static rufus_platform_status run_diskutil(char* const argv[])
 {
 	pid_t pid;
@@ -69,83 +239,53 @@ static rufus_platform_status run_diskutil(char* const argv[])
 
 static rufus_platform_status macos_enumerate(rufus_disk_enumerate_cb callback, void* context)
 {
-	int output_pipe[2];
-	pid_t pid;
-	bool keep_enumerating = true;
-	int exit_status = 0;
-	char line[512] = { 0 };
-	char read_buffer[1024];
-	size_t line_length = 0;
-	ssize_t bytes_read;
+	char output[8192];
+	char* line_start;
+	rufus_platform_status status;
+	char* const argv[] = {
+		"diskutil",
+		"list",
+		"external",
+		"physical",
+		NULL
+	};
 
 	if (callback == NULL)
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
-	if (pipe(output_pipe) != 0)
-		return RUFUS_PLATFORM_IO_ERROR;
 
-	pid = fork();
-	if (pid < 0) {
-		close(output_pipe[0]);
-		close(output_pipe[1]);
-		return RUFUS_PLATFORM_IO_ERROR;
-	}
-	if (pid == 0) {
-		dup2(output_pipe[1], STDOUT_FILENO);
-		close(output_pipe[0]);
-		close(output_pipe[1]);
-		execl("/usr/sbin/diskutil", "diskutil", "list", "external", "physical", (char*)NULL);
-		_exit(127);
-	}
+	status = run_diskutil_capture(argv, output, sizeof(output));
+	if (status != RUFUS_PLATFORM_OK)
+		return status;
 
-	close(output_pipe[1]);
+	line_start = output;
+	while (*line_start != 0) {
+		char* line_end = strchr(line_start, '\n');
+		char device_path[256];
+		rufus_disk_info disk = { 0 };
+		const char* id_start;
 
-	while ((bytes_read = read(output_pipe[0], read_buffer, sizeof(read_buffer))) > 0) {
-		size_t i;
-		for (i = 0; i < (size_t)bytes_read; i++) {
-			char c = read_buffer[i];
-			if (c == '\n') {
-				char device_path[256];
-				rufus_disk_info disk = { 0 };
-				const char* id_start;
+		if (line_end != NULL)
+			*line_end = 0;
 
-				line[line_length] = 0;
-				if (sscanf(line, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
-					copy_string(disk.path, sizeof(disk.path), device_path);
-					id_start = strrchr(device_path, '/');
-					id_start = (id_start == NULL) ? device_path : &id_start[1];
-					copy_string(disk.id, sizeof(disk.id), id_start);
-					disk.size_bytes = 0;
-					disk.removable = true;
-					disk.writable = true;
+		if (sscanf(line_start, " %255s (external, physical):", device_path) == 1 && is_disk_device_path(device_path)) {
+			copy_string(disk.path, sizeof(disk.path), device_path);
+			id_start = strrchr(device_path, '/');
+			id_start = (id_start == NULL) ? device_path : &id_start[1];
+			copy_string(disk.id, sizeof(disk.id), id_start);
+			disk.size_bytes = 0;
+			disk.removable = true;
+			disk.writable = true;
+			enrich_disk_info(device_path, &disk);
 
-					if (!callback(&disk, context)) {
-						keep_enumerating = false;
-						break;
-					}
-				}
-				line_length = 0;
-				continue;
-			}
-			if (line_length < (sizeof(line) - 1))
-				line[line_length++] = c;
+			if (!callback(&disk, context))
+				return RUFUS_PLATFORM_OK;
 		}
-		if (!keep_enumerating)
+
+		if (line_end == NULL)
 			break;
+		line_start = line_end + 1;
 	}
 
-	close(output_pipe[0]);
-	if (bytes_read < 0)
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (!keep_enumerating) {
-		(void)waitpid(pid, &exit_status, 0);
-		return RUFUS_PLATFORM_OK;
-	}
-	if (waitpid(pid, &exit_status, 0) < 0)
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (!WIFEXITED(exit_status))
-		return RUFUS_PLATFORM_IO_ERROR;
-	if (WEXITSTATUS(exit_status) != 0)
-		return RUFUS_PLATFORM_IO_ERROR;
 	return RUFUS_PLATFORM_OK;
 }
 
