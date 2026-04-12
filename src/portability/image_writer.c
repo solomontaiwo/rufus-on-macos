@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 
 #define RUFUS_IMAGE_WRITE_BUFFER_SIZE (1024 * 1024)
 
@@ -15,7 +16,8 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	void* raw_handle = NULL;
 	uint8_t* buffer = NULL;
 	uint64_t written_total = 0;
-	long source_size;
+	uint64_t source_size = 0;
+	struct stat source_stat;
 
 	if ((image_path == NULL) || (device_path == NULL))
 		return RUFUS_PLATFORM_INVALID_ARGUMENT;
@@ -32,21 +34,11 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	if (source == NULL)
 		return RUFUS_PLATFORM_NOT_FOUND;
 
-	if (fseek(source, 0, SEEK_END) != 0) {
+	if (stat(image_path, &source_stat) != 0 || source_stat.st_size < 0) {
 		status = RUFUS_PLATFORM_IO_ERROR;
 		goto cleanup;
 	}
-
-	source_size = ftell(source);
-	if (source_size < 0) {
-		status = RUFUS_PLATFORM_IO_ERROR;
-		goto cleanup;
-	}
-
-	if (fseek(source, 0, SEEK_SET) != 0) {
-		status = RUFUS_PLATFORM_IO_ERROR;
-		goto cleanup;
-	}
+	source_size = (uint64_t)source_stat.st_size;
 
 	status = ops->unmount_device(device_path);
 	if ((status != RUFUS_PLATFORM_OK) && (status != RUFUS_PLATFORM_UNSUPPORTED))
@@ -75,7 +67,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 				offset += just_written;
 				written_total += just_written;
 			}
-			if ((progress_cb != NULL) && !progress_cb(written_total, (uint64_t)source_size, context)) {
+			if ((progress_cb != NULL) && !progress_cb(written_total, source_size, context)) {
 				status = RUFUS_PLATFORM_CANCELLED;
 				goto cleanup;
 			}
