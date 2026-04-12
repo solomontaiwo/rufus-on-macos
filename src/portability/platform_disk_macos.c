@@ -203,8 +203,12 @@ static rufus_platform_status run_diskutil_capture(const char* const argv[], char
 	}
 	close(output_pipe[0]);
 
-	while (waitpid(pid, &status, 0) < 0) {
-		if (errno != EINTR)
+	for (;;) {
+		int saved_errno;
+		if (waitpid(pid, &status, 0) >= 0)
+			break;
+		saved_errno = errno;
+		if (saved_errno != EINTR)
 			return RUFUS_PLATFORM_IO_ERROR;
 	}
 	if (bytes_read < 0)
@@ -266,6 +270,7 @@ static void enrich_disk_info(const char* device_path, rufus_disk_info* disk)
 
 static rufus_platform_status run_diskutil(const char* const argv[])
 {
+	/* Capture output so diskutil error text can be classified into platform statuses. */
 	char output[1024];
 	return run_diskutil_capture(argv, output, sizeof(output));
 }
