@@ -41,6 +41,16 @@ Compilation
 
 Use either Visual Studio 2022 or MinGW and then invoke the `.sln` or `configure`/`make` respectively.
 
+macOS Porting Foundation
+------------------------
+
+This repository now includes an initial portability layer under `src/portability` as a foundation for a native macOS port.
+At this stage, the main Rufus application remains Windows-specific, while the new layer introduces:
+
+* A platform abstraction contract for disk operations
+* An initial macOS backend skeleton
+* A platform-neutral image writer core for future integration
+
 #### Visual Studio
 
 Rufus is an OSI compliant Open Source project. You are entitled to
