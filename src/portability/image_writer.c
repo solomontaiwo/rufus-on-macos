@@ -14,6 +14,7 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 	const rufus_platform_disk_ops* ops;
 	rufus_platform_status status;
 	FILE* source = NULL;
+	int open_errno = 0;
 	void* raw_handle = NULL;
 	uint8_t* buffer = NULL;
 	uint64_t written_total = 0;
@@ -33,9 +34,10 @@ rufus_platform_status rufus_write_image_to_device(const char* image_path, const 
 
 	source = fopen(image_path, "rb");
 	if (source == NULL) {
-		if ((errno == EACCES) || (errno == EPERM))
+		open_errno = errno;
+		if ((open_errno == EACCES) || (open_errno == EPERM))
 			return RUFUS_PLATFORM_PERMISSION_DENIED;
-		if ((errno == ENOENT) || (errno == ENOTDIR))
+		if ((open_errno == ENOENT) || (open_errno == ENOTDIR))
 			return RUFUS_PLATFORM_NOT_FOUND;
 		return RUFUS_PLATFORM_IO_ERROR;
 	}
