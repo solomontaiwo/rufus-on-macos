@@ -18,9 +18,26 @@ typedef struct {
 
 static bool is_disk_device_path(const char* device_path)
 {
+	const char* suffix;
+
 	if (device_path == NULL)
 		return false;
-	return (strncmp(device_path, "/dev/disk", 9) == 0) || (strncmp(device_path, "/dev/rdisk", 10) == 0);
+
+	if (strncmp(device_path, "/dev/rdisk", 10) == 0) {
+		suffix = device_path + 10;
+	} else if (strncmp(device_path, "/dev/disk", 9) == 0) {
+		suffix = device_path + 9;
+	} else {
+		return false;
+	}
+
+	if ((*suffix < '0') || (*suffix > '9'))
+		return false;
+
+	while ((*suffix >= '0') && (*suffix <= '9'))
+		suffix++;
+
+	return (*suffix == '\0');
 }
 
 static void copy_string(char* destination, size_t destination_size, const char* source)
